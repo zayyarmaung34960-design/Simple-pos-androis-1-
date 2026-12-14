@@ -1,0 +1,90 @@
+name: Build Simple POS Release APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Configure Environment
+        run: |
+          cat << ENVEOF > .env
+          VITE_FIREBASE_API_KEY=${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN=${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID=${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET=${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID=${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID=${{ secrets.VITE_FIREBASE_APP_ID }}
+          ENVEOF
+
+      - name: Build Web & Initialize Android Project
+        run: |
+          npm install
+          npm run build
+          npx cap init "Simple POS" "com.simplepos.rice" --web-dir=dist
+          npx cap add android
+          if [ -f "google-services.json" ]; then
+            cp google-services.json android/app/google-services.json
+          fi
+          npx cap sync android
+
+      - name: Build & Sign Release APK
+        run: |
+          keytool -genkeypair -v \
+            -keystore android/app/release-key.jks \
+            -alias simplepos \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass "SimplePOS@2026" \
+            -keypass "SimplePOS@2026" \
+            -dname "CN=Simple POS, OU=SaaS, O=Simple POS, L=Yangon, ST=Yangon, C=MM"
+
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease
+
+          BUILD_TOOLS_DIR=$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -mindepth 1 | sort -V | tail -n 1)
+          UNSIGNED_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+          if [ ! -f "$UNSIGNED_APK" ]; then
+            UNSIGNED_APK="app/build/outputs/apk/release/app-release.apk"
+          fi
+
+          "$BUILD_TOOLS_DIR/zipalign" -v -p 4 "$UNSIGNED_APK" ../SimplePOS-aligned.apk
+          "$BUILD_TOOLS_DIR/apksigner" sign \
+            --ks app/release-key.jks \
+            --ks-pass "pass:SimplePOS@2026" \
+            --ks-key-alias "simplepos" \
+            --key-pass "pass:SimplePOS@2026" \
+            --out ../SimplePOS-release.apk \
+            ../SimplePOS-aligned.apk
+
+      - name: Publish Direct APK Link to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Simple POS v1.0.${{ github.run_number }}
+          make_latest: true
+          files: SimplePOS-release.apk
