@@ -91,6 +91,9 @@ jobs:
             -keypass "SimplePOS@2026" \
             -dname "CN=Simple POS, OU=SaaS, O=Simple POS, L=Yangon, ST=Yangon, C=MM"
 
+          SHA1_FP=$(keytool -list -v -keystore android/app/release-key.jks -alias simplepos -storepass "SimplePOS@2026" | grep -i "SHA1:" | head -n 1 | awk '{print $2}')
+          echo "SHA1_FP=$SHA1_FP" >> $GITHUB_ENV
+
           cd android
           chmod +x gradlew
           ./gradlew assembleRelease
@@ -116,4 +119,7 @@ jobs:
           tag_name: v1.0.${{ github.run_number }}
           name: Simple POS v1.0.${{ github.run_number }}
           make_latest: true
+          body: |
+            ### 🔑 Firebase SHA-1 Fingerprint (Copy & Paste into Firebase Console):
+            `${{ env.SHA1_FP }}`
           files: SimplePOS-release.apk
