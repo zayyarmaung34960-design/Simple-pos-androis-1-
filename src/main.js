@@ -42,6 +42,8 @@ const firebaseConfig = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID || ''
 };
 
+const WEB_CLIENT_ID = import.meta.env.VITE_GOOGLE_WEB_CLIENT_ID || '';
+
 const isFirebaseConfigured = Boolean(
   firebaseConfig.apiKey &&
   firebaseConfig.projectId &&
@@ -59,9 +61,21 @@ if (isFirebaseConfigured) {
   });
 }
 
-if (Capacitor.isNativePlatform()) {
-  try { GoogleAuth.initialize(); } catch (e) { console.warn(e); }
+function initNativeGoogleAuth() {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    GoogleAuth.initialize({
+      clientId: WEB_CLIENT_ID,
+      scopes: ['profile', 'email'],
+      grantOfflineAccess: true
+    });
+  } catch (e) {
+    console.warn('GoogleAuth init:', e);
+  }
 }
+
+document.addEventListener('deviceready', initNativeGoogleAuth);
+initNativeGoogleAuth();
 
 const BRANCH_LIST = [
   { id: 'shop_1', name: 'ဆိုင်(၁)', defaultAddress: 'ပင်မဆိုင်ခွဲ (၁)' },
@@ -127,25 +141,29 @@ async function resolveProfile(user) {
   }
 
   if (isFirebaseConfigured && db && navigator.onLine) {
-    const uRef = doc(db, 'users', email);
-    const uSnap = await getDoc(uRef);
-    if (uSnap.exists()) {
-      const uData = uSnap.data();
-      const tSnap = await getDoc(doc(db, 'tenants', uData.tenantId));
-      const tenant = tSnap.exists() ? tSnap.data() : null;
-      const prof = { ...uData, email, displayName: user.displayName || email, tenant };
+    try {
+      const uRef = doc(db, 'users', email);
+      const uSnap = await getDoc(uRef);
+      if (uSnap.exists()) {
+        const uData = uSnap.data();
+        const tSnap = await getDoc(doc(db, 'tenants', uData.tenantId));
+        const tenant = tSnap.exists() ? tSnap.data() : null;
+        const prof = { ...uData, email, displayName: user.displayName || email, tenant };
+        localStorage.setItem(`prof_${email}`, JSON.stringify(prof));
+        return prof;
+      }
+      const tid = `tenant_${email.replace(/[^a-z0-9]/g, '_')}`;
+      const exp = new Date(); exp.setDate(exp.getDate() + 30);
+      const newTenant = { tenantId: tid, businessName: `${user.displayName || 'ဆန်ဆိုင်'} POS`, ownerEmail: email, planStatus: 'active', expireDate: exp.toISOString().slice(0, 10) };
+      const newUser = { email, role: 'owner', tenantId: tid, assignedBranchId: 'all_shops' };
+      await setDoc(doc(db, 'tenants', tid), newTenant);
+      await setDoc(uRef, newUser);
+      const prof = { ...newUser, displayName: user.displayName || email, tenant: newTenant };
       localStorage.setItem(`prof_${email}`, JSON.stringify(prof));
       return prof;
+    } catch (err) {
+      console.warn('Firestore profile fallback:', err);
     }
-    const tid = `tenant_${email.replace(/[^a-z0-9]/g, '_')}`;
-    const exp = new Date(); exp.setDate(exp.getDate() + 30);
-    const newTenant = { tenantId: tid, businessName: `${user.displayName || 'ဆန်ဆိုင်'} POS`, ownerEmail: email, planStatus: 'active', expireDate: exp.toISOString().slice(0, 10) };
-    const newUser = { email, role: 'owner', tenantId: tid, assignedBranchId: 'all_shops' };
-    await setDoc(doc(db, 'tenants', tid), newTenant);
-    await setDoc(uRef, newUser);
-    const prof = { ...newUser, displayName: user.displayName || email, tenant: newTenant };
-    localStorage.setItem(`prof_${email}`, JSON.stringify(prof));
-    return prof;
   }
 
   const cached = localStorage.getItem(`prof_${email}`);
@@ -164,10 +182,14 @@ async function resolveProfile(user) {
 
 async function fetchTenants() {
   if (isFirebaseConfigured && db && navigator.onLine) {
-    const snap = await getDocs(collection(db, 'tenants'));
-    const list = snap.docs.map((d) => d.data());
-    localStorage.setItem(TENANTS_KEY, JSON.stringify(list));
-    return list;
+    try {
+      const snap = await getDocs(collection(db, 'tenants'));
+      const list = snap.docs.map((d) => d.data());
+      localStorage.setItem(TENANTS_KEY, JSON.stringify(list));
+      return list;
+    } catch (e) {
+      console.warn(e);
+    }
   }
   return JSON.parse(localStorage.getItem(TENANTS_KEY) || '[]');
 }
@@ -244,12 +266,12 @@ class POSStore {
           this.state[col] = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
           this.save();
         }
-      }));
+      }, (err) => console.warn(err)));
     });
     const uq = query(collection(db, 'users'), where('tenantId', '==', this.tenantId));
     this.unsubs.push(onSnapshot(uq, (snap) => {
       if (!snap.empty) { this.state.teamUsers = snap.docs.map((d) => d.data()); this.save(); }
-    }));
+    }, (err) => console.warn(err)));
   }
 
   getSummary(start, end) {
@@ -323,15 +345,16 @@ async function exportExcel(store, start, end) {
 // 5. UI Renderer
 // ============================================================================
 const root = document.getElementById('app');
-let profile = null, store = null, tab = 'pos', previewPOS = false, tenants = [], qRice = '', rStart = monthStartISO(), rEnd = todayISO();
+let profile = null, store = null, tab = 'pos', previewPOS = false, tenants = [], qRice = '', rStart = monthStartISO(), rEnd = todayISO(), loginErrMsg = '';
 
 function toast(msg) {
   const old = document.querySelector('.toast'); if (old) old.remove();
   const el = document.createElement('div'); el.className = 'toast'; el.textContent = msg;
-  document.body.appendChild(el); setTimeout(() => el.remove(), 2800);
+  document.body.appendChild(el); setTimeout(() => el.remove(), 3000);
 }
 
 async function startSession(p) {
+  loginErrMsg = '';
   profile = p;
   if (p.role === 'founder') tenants = await fetchTenants();
   if (store) store.unsubs.forEach((u) => u());
@@ -346,10 +369,11 @@ function render() {
         <div class="brand-badge">🌾</div>
         <h1>Simple POS</h1>
         <p>Multi-Tenant SaaS &amp; Multi-Branch ဆန်ဆိုင်စာရင်းကိုင်စနစ်<br/>ဆိုင်(၁)၊ ဆိုင်(၂)၊ ဆိုင်(၃) နှင့် ပေါင်းချုပ်စာရင်း</p>
+        ${loginErrMsg ? `<div style="background:#fee2e2; color:#991b1b; padding:10px 12px; border-radius:10px; font-size:12px; margin-bottom:14px; text-align:left; border:1px solid #fecaca;"><strong>Google Login အသိပေးချက်:</strong><br/>${loginErrMsg}<br/><span style="color:#065f46;">(အောက်ပါ Offline / Email အကွက်တွင် Gmail ရိုက်ထည့်၍လည်း ချက်ချင်း ဝင်သုံးနိုင်ပါသည်)</span></div>` : ''}
         <button id="btn-g" class="btn btn-primary btn-block" style="padding:14px;">🔐 Google Account ဖြင့် ဝင်ရောက်မည်</button>
-        <div style="margin:16px 0; font-size:12px; color:#94a3b8;">— သို့မဟုတ် Offline Account ဖြင့် ဝင်ရန် —</div>
+        <div style="margin:16px 0; font-size:12px; color:#94a3b8;">— သို့မဟုတ် Email ဖြင့် တိုက်ရိုက်ဝင်ရန် —</div>
         <div style="display:flex; gap:8px;">
-          <input id="off-email" type="email" placeholder="example@gmail.com" style="flex:1; padding:10px; border:1.5px solid #e2e8f0; border-radius:10px;" />
+          <input id="off-email" type="email" value="${FOUNDER_EMAIL}" placeholder="example@gmail.com" style="flex:1; padding:10px; border:1.5px solid #e2e8f0; border-radius:10px;" />
           <button id="btn-off" class="btn btn-outline">ဝင်မည်</button>
         </div>
       </div></div>`;
@@ -362,14 +386,23 @@ function render() {
         }
         let fbUser;
         if (Capacitor.isNativePlatform()) {
+          initNativeGoogleAuth();
           const g = await GoogleAuth.signIn();
-          fbUser = (await signInWithCredential(auth, GoogleAuthProvider.credential(g.authentication.idToken))).user;
+          const idToken = g?.authentication?.idToken;
+          if (!idToken) throw new Error('Google ID Token မရရှိပါ (Firebase SHA-1 စစ်ဆေးပါ)');
+          fbUser = (await signInWithCredential(auth, GoogleAuthProvider.credential(idToken))).user;
         } else {
           fbUser = (await signInWithPopup(auth, new GoogleAuthProvider())).user;
         }
         localStorage.setItem(SESSION_KEY, JSON.stringify({ email: fbUser.email, displayName: fbUser.displayName }));
         startSession(await resolveProfile(fbUser));
-      } catch (e) { toast('Login Error: ' + e.message); }
+      } catch (e) {
+        const msg = (e && (e.message || e.error || JSON.stringify(e))) || 'Unknown Error';
+        loginErrMsg = msg.includes('10')
+          ? 'Firebase Console ထဲတွင် ဤ APK ၏ SHA-1 Fingerprint ထည့်သွင်းရန် လိုအပ်နေပါသည် (Code 10)။'
+          : msg;
+        render();
+      }
     };
     document.getElementById('btn-off').onclick = async () => {
       const email = document.getElementById('off-email').value.trim().toLowerCase();
