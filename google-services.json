@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "534920317005",
+    "project_id": "simple-pos-saas-2d575",
+    "storage_bucket": "simple-pos-saas-2d575.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:534920317005:android:3351498b425a75cfd53404",
+        "android_client_info": {
+          "package_name": "com.simplepos.rice"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "534920317005-5fdisuq1rj7ctllq89hq17vcgvpm4t0p.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDCNJuR6S4Ys0EK-YBaxFgALsGsojxzWzA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "534920317005-5fdisuq1rj7ctllq89hq17vcgvpm4t0p.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
