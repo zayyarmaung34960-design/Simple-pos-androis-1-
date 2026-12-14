@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="my">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#065f46" />
+    <title>Simple POS - Multi-Branch Rice & SaaS POS</title>
+    <style>
+      :root {
+        --primary: #065f46;
+        --primary-bg: #ecfdf5;
+        --gold: #d97706;
+        --gold-bg: #fffbeb;
+        --bg: #f1f5f9;
+        --card: #ffffff;
+        --text: #0f172a;
+        --muted: #64748b;
+        --border: #e2e8f0;
+        --danger: #dc2626;
+      }
+      * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+      body { font-family: 'Pyidaungsu', 'Noto Sans Myanmar', sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; padding-bottom: 30px; }
+      .login-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; background: linear-gradient(135deg, #064e3b, #047857); }
+      .login-card { background: #fff; width: 100%; max-width: 430px; border-radius: 22px; padding: 30px 24px; box-shadow: 0 20px 40px rgba(0,0,0,0.25); text-align: center; }
+      .brand-badge { display: inline-flex; align-items: center; justify-content: center; width: 64px; height: 64px; border-radius: 18px; background: var(--primary-bg); font-size: 32px; margin-bottom: 12px; border: 2px solid #a7f3d0; }
+      .login-card h1 { font-size: 26px; font-weight: 800; color: var(--primary); }
+      .login-card p { color: var(--muted); font-size: 14px; margin: 8px 0 22px; }
+      .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 11px 16px; border-radius: 11px; border: none; font-size: 14px; font-weight: 700; cursor: pointer; }
+      .btn:active { transform: scale(0.98); }
+      .btn-primary { background: var(--primary); color: #fff; }
+      .btn-gold { background: var(--gold); color: #fff; }
+      .btn-outline { background: #fff; color: var(--text); border: 1.5px solid var(--border); }
+      .btn-danger { background: var(--danger); color: #fff; }
+      .btn-sm { padding: 7px 11px; font-size: 12px; border-radius: 8px; }
+      .btn-block { width: 100%; }
+      .topbar { background: var(--primary); color: #fff; padding: 12px 16px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; position: sticky; top: 0; z-index: 40; }
+      .topbar-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .topbar-title h2 { font-size: 18px; font-weight: 800; }
+      .sync-pill { font-size: 11px; padding: 3px 9px; border-radius: 99px; font-weight: 700; background: rgba(255,255,255,0.2); }
+      .sync-pill.offline { background: #fef3c7; color: #92400e; }
+      .topbar-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+      .branch-bar { background: #fff; border-bottom: 1px solid var(--border); padding: 10px 14px; display: flex; gap: 8px; overflow-x: auto; }
+      .branch-chip { padding: 8px 14px; border-radius: 10px; border: 1.5px solid var(--border); background: #f8fafc; font-weight: 700; font-size: 13px; color: var(--muted); cursor: pointer; white-space: nowrap; }
+      .branch-chip.active { background: var(--primary-bg); border-color: var(--primary); color: var(--primary); }
+      .branch-chip.consolidated.active { background: var(--gold-bg); border-color: var(--gold); color: #92400e; }
+      .nav-tabs { display: flex; gap: 6px; padding: 10px 14px; overflow-x: auto; }
+      .nav-tab { padding: 9px 14px; border-radius: 10px; border: none; background: #fff; color: var(--muted); font-weight: 700; font-size: 13px; cursor: pointer; white-space: nowrap; }
+      .nav-tab.active { background: var(--primary); color: #fff; }
+      .container { max-width: 1240px; margin: 0 auto; padding: 10px 14px 40px; }
+      .grid-2 { display: grid; grid-template-columns: 1fr; gap: 14px; }
+      @media (min-width: 860px) { .grid-2 { grid-template-columns: 1.35fr 1fr; } }
+      .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
+      .kpi-card { background: #fff; padding: 14px; border-radius: 14px; border-left: 4px solid var(--primary); box-shadow: 0 2px 8px rgba(0,0,0,0.05); }
+      .kpi-card.gold { border-left-color: var(--gold); }
+      .kpi-card.danger { border-left-color: var(--danger); }
+      .kpi-label { font-size: 12px; color: var(--muted); font-weight: 600; }
+      .kpi-val { font-size: 17px; font-weight: 800; margin-top: 4px; }
+      .card { background: #fff; border-radius: 14px; padding: 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); margin-bottom: 14px; }
+      .card-title { font-size: 16px; font-weight: 800; margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+      .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px; }
+      .field label { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 4px; }
+      .field input, .field select { width: 100%; padding: 10px 12px; border: 1.5px solid var(--border); border-radius: 10px; font-size: 14px; background: #fff; }
+      .rice-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
+      .rice-item { border: 1.5px solid var(--border); border-radius: 12px; padding: 11px; background: #fff; cursor: pointer; }
+      .rice-item:active { border-color: var(--primary); background: var(--primary-bg); }
+      .rice-brand { font-size: 11px; font-weight: 700; color: var(--gold); background: var(--gold-bg); padding: 2px 7px; border-radius: 6px; display: inline-block; margin-bottom: 4px; }
+      .rice-name { font-size: 14px; font-weight: 800; }
+      .rice-meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+      .rice-price { font-size: 14px; font-weight: 800; color: var(--primary); margin-top: 5px; }
+      .table-wrap { overflow-x: auto; }
+      table { width: 100%; border-collapse: collapse; font-size: 13px; }
+      th, td { padding: 9px 8px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+      th { background: #f8fafc; font-weight: 800; color: var(--muted); }
+      .num { text-align: right; font-variant-numeric: tabular-nums; }
+      .badge { padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; }
+      .badge-active { background: #dcfce7; color: #166534; }
+      .badge-expired { background: #fee2e2; color: #991b1b; }
+      .badge-credit { background: #fef3c7; color: #92400e; }
+      .cart-row { display: flex; align-items: center; justify-content: space-between; padding: 8px 0; border-bottom: 1px dashed var(--border); gap: 8px; }
+      .qty-ctrl { display: flex; align-items: center; gap: 6px; }
+      .qty-btn { width: 28px; height: 28px; border-radius: 8px; border: 1px solid var(--border); background: #f8fafc; font-weight: 800; cursor: pointer; }
+      .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #0f172a; color: #fff; padding: 10px 18px; border-radius: 99px; font-size: 13px; font-weight: 700; z-index: 999; }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
