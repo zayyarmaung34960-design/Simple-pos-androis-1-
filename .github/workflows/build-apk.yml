@@ -31,11 +31,39 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
 
-      - name: Create Config Files
+      - name: Cache Permanent Android Signing Keystore
+        id: cache-keystore
+        uses: actions/cache@v4
+        with:
+          path: release-key.jks
+          key: simplepos-permanent-keystore-v1
+
+      - name: Create Config Files & Extract Web Client ID
         env:
-          WEB_CLIENT_ID: ${{ secrets.VITE_GOOGLE_WEB_CLIENT_ID }}
+          SECRET_WEB_CLIENT_ID: ${{ secrets.VITE_GOOGLE_WEB_CLIENT_ID }}
         run: |
-          CLIENT_ID="${WEB_CLIENT_ID:-1234567890-placeholder.apps.googleusercontent.com}"
+          AUTO_WEB_ID=$(node -e '
+            const fs = require("fs");
+            if (fs.existsSync("google-services.json")) {
+              try {
+                const gs = JSON.parse(fs.readFileSync("google-services.json", "utf8"));
+                const clients = (gs.client || []).flatMap(c => c.oauth_client || []);
+                const web = clients.find(o => o.client_type === 3);
+                if (web && web.client_id) process.stdout.write(web.client_id);
+              } catch (e) {}
+            }
+          ')
+
+          if [ -n "$AUTO_WEB_ID" ]; then
+            CLIENT_ID="$AUTO_WEB_ID"
+          elif [ -n "$SECRET_WEB_CLIENT_ID" ]; then
+            CLIENT_ID="$SECRET_WEB_CLIENT_ID"
+          else
+            CLIENT_ID="1234567890-placeholder.apps.googleusercontent.com"
+          fi
+
+          echo "CLIENT_ID=$CLIENT_ID" >> $GITHUB_ENV
+
           cat << ENVEOF > .env
           VITE_FIREBASE_API_KEY=${{ secrets.VITE_FIREBASE_API_KEY }}
           VITE_FIREBASE_AUTH_DOMAIN=${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
@@ -67,12 +95,9 @@ jobs:
           npm run build
 
       - name: Add Android & Configure Native Resources
-        env:
-          WEB_CLIENT_ID: ${{ secrets.VITE_GOOGLE_WEB_CLIENT_ID }}
         run: |
-          CLIENT_ID="${WEB_CLIENT_ID:-1234567890-placeholder.apps.googleusercontent.com}"
           npx cap add android
-          sed -i "s|</resources>|    <string name=\"server_client_id\">${CLIENT_ID}</string>\n</resources>|" android/app/src/main/res/values/strings.xml
+          sed -i "s|</resources>|    <string name=\"server_client_id\">${{ env.CLIENT_ID }}</string>\n</resources>|" android/app/src/main/res/values/strings.xml
           if [ -f "node_modules/@codetrix-studio/capacitor-google-auth/android/build.gradle" ]; then
             sed -i 's/android {/android {\n    namespace "com.codetrixstudio.capacitor.GoogleAuth"/' node_modules/@codetrix-studio/capacitor-google-auth/android/build.gradle
           fi
@@ -83,15 +108,18 @@ jobs:
 
       - name: Build & Sign Release APK
         run: |
-          keytool -genkeypair -v \
-            -keystore android/app/release-key.jks \
-            -alias simplepos \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass "SimplePOS@2026" \
-            -keypass "SimplePOS@2026" \
-            -dname "CN=Simple POS, OU=SaaS, O=Simple POS, L=Yangon, ST=Yangon, C=MM"
+          if [ ! -f "release-key.jks" ]; then
+            keytool -genkeypair -v \
+              -keystore release-key.jks \
+              -alias simplepos \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "SimplePOS@2026" \
+              -keypass "SimplePOS@2026" \
+              -dname "CN=Simple POS, OU=SaaS, O=Simple POS, L=Yangon, ST=Yangon, C=MM"
+          fi
+          cp release-key.jks android/app/release-key.jks
 
-          SHA1_FP=$(keytool -list -v -keystore android/app/release-key.jks -alias simplepos -storepass "SimplePOS@2026" | grep -i "SHA1:" | head -n 1 | awk '{print $2}')
+          SHA1_FP=$(keytool -list -v -keystore release-key.jks -alias simplepos -storepass "SimplePOS@2026" | grep -i "SHA1:" | head -n 1 | awk '{print $2}')
           echo "SHA1_FP=$SHA1_FP" >> $GITHUB_ENV
 
           cd android
