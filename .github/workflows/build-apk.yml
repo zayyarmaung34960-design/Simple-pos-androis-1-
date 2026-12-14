@@ -21,7 +21,7 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Setup Java 17
+      - name: Setup Java 17 (Temurin)
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
@@ -32,21 +32,32 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
 
       - name: Create Config Files
+        env:
+          WEB_CLIENT_ID: ${{ secrets.VITE_GOOGLE_WEB_CLIENT_ID }}
         run: |
-          cat << 'ENVEOF' > .env
+          CLIENT_ID="${WEB_CLIENT_ID:-1234567890-placeholder.apps.googleusercontent.com}"
+          cat << ENVEOF > .env
           VITE_FIREBASE_API_KEY=${{ secrets.VITE_FIREBASE_API_KEY }}
           VITE_FIREBASE_AUTH_DOMAIN=${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
           VITE_FIREBASE_PROJECT_ID=${{ secrets.VITE_FIREBASE_PROJECT_ID }}
           VITE_FIREBASE_STORAGE_BUCKET=${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
           VITE_FIREBASE_MESSAGING_SENDER_ID=${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
           VITE_FIREBASE_APP_ID=${{ secrets.VITE_FIREBASE_APP_ID }}
+          VITE_GOOGLE_WEB_CLIENT_ID=${CLIENT_ID}
           ENVEOF
 
-          cat << 'CAPEOF' > capacitor.config.json
+          cat << CAPEOF > capacitor.config.json
           {
             "appId": "com.simplepos.rice",
             "appName": "Simple POS",
-            "webDir": "dist"
+            "webDir": "dist",
+            "plugins": {
+              "GoogleAuth": {
+                "scopes": ["profile", "email"],
+                "serverClientId": "${CLIENT_ID}",
+                "forceCodeForRefreshToken": true
+              }
+            }
           }
           CAPEOF
 
@@ -55,9 +66,13 @@ jobs:
           npm install --no-audit --no-fund --legacy-peer-deps
           npm run build
 
-      - name: Add Android & Fix Plugin Namespace
+      - name: Add Android & Configure Native Resources
+        env:
+          WEB_CLIENT_ID: ${{ secrets.VITE_GOOGLE_WEB_CLIENT_ID }}
         run: |
+          CLIENT_ID="${WEB_CLIENT_ID:-1234567890-placeholder.apps.googleusercontent.com}"
           npx cap add android
+          sed -i "s|</resources>|    <string name=\"server_client_id\">${CLIENT_ID}</string>\n</resources>|" android/app/src/main/res/values/strings.xml
           if [ -f "node_modules/@codetrix-studio/capacitor-google-auth/android/build.gradle" ]; then
             sed -i 's/android {/android {\n    namespace "com.codetrixstudio.capacitor.GoogleAuth"/' node_modules/@codetrix-studio/capacitor-google-auth/android/build.gradle
           fi
