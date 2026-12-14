@@ -208,13 +208,22 @@ class POSStore {
     }
   }
 
+  async remove(col, id) {
+    this.state[col] = (this.state[col] || []).filter((x) => x.id !== id);
+    this.save();
+    if (isFirebaseConfigured && db) {
+      try { await deleteDoc(doc(db, col, id)); } catch (e) { console.warn(e); }
+    }
+  }
+
   async seedDefaults() {
+    const seedFlag = `seeded_${this.tenantId}`;
     if (this.state.branches.length === 0) {
       for (const b of BRANCH_LIST) {
         await this.put('branches', `${this.tenantId}_${b.id}`, { branchId: b.id, name: b.name, address: b.defaultAddress });
       }
     }
-    if (this.state.inventory.length === 0) {
+    if (this.state.inventory.length === 0 && !localStorage.getItem(seedFlag)) {
       for (const b of BRANCH_LIST) {
         for (let i = 0; i < DEFAULT_RICE_CATALOG.length; i++) {
           const item = DEFAULT_RICE_CATALOG[i];
@@ -223,6 +232,7 @@ class POSStore {
         }
       }
     }
+    localStorage.setItem(seedFlag, '1');
   }
 
   bindCloud() {
@@ -230,7 +240,7 @@ class POSStore {
     ['branches', 'inventory', 'sales', 'expenses', 'transfers', 'receivables'].forEach((col) => {
       const q = query(collection(db, col), where('tenantId', '==', this.tenantId));
       this.unsubs.push(onSnapshot(q, (snap) => {
-        if (!snap.empty) {
+        if (!snap.empty || localStorage.getItem(`seeded_${this.tenantId}`)) {
           this.state[col] = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
           this.save();
         }
@@ -564,15 +574,51 @@ function renderInv(el) {
       </div>
       <button id="i-add" class="btn btn-primary" style="margin-top:10px;">သိမ်းဆည်းမည်</button>
     </div>
-    <div class="card"><div class="card-title">📋 လက်ကျန်စာရင်း</div><div class="table-wrap"><table>
-      <thead><tr><th>ဆိုင်</th><th>ဆန်အမည်</th><th>တံဆိပ်</th><th>ယူနစ်</th><th class="num">အရင်း</th><th class="num">ရောင်းဈေး</th><th class="num">လက်ကျန်</th></tr></thead>
-      <tbody>${list.map((i) => `<tr><td>${i.branchId}</td><td><strong>${i.riceName}</strong></td><td>${i.brandName}</td><td>${i.unit}</td><td class="num">${formatKs(i.costPrice)}</td><td class="num">${formatKs(i.sellPrice)}</td><td class="num"><strong>${i.qty}</strong></td></tr>`).join('')}</tbody>
-    </table></div></div>`;
+    <div class="card">
+      <div class="card-title">
+        <span>📋 လက်ကျန်စာရင်း (${list.length} မျိုး)</span>
+        ${list.length > 0 ? `<button id="i-clear-all" class="btn btn-sm btn-danger">🗑️ စာရင်းအားလုံးဖျက်မည်</button>` : ''}
+      </div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>ဆိုင်</th><th>ဆန်အမည်</th><th>တံဆိပ်</th><th>ယူနစ်</th><th class="num">အရင်း</th><th class="num">ရောင်းဈေး</th><th class="num">လက်ကျန်</th><th>လုပ်ဆောင်ချက်</th></tr></thead>
+        <tbody>
+          ${list.length === 0 ? `<tr><td colspan="8" style="text-align:center; color:#64748b;">ဆန်စာရင်း မရှိသေးပါ — အပေါ်မှ အသစ်ထည့်သွင်းနိုင်ပါသည်</td></tr>` : ''}
+          ${list.map((i) => `<tr>
+            <td>${i.branchId}</td>
+            <td><strong>${i.riceName}</strong></td>
+            <td>${i.brandName}</td>
+            <td>${i.unit}</td>
+            <td class="num">${formatKs(i.costPrice)}</td>
+            <td class="num">${formatKs(i.sellPrice)}</td>
+            <td class="num"><strong>${i.qty}</strong></td>
+            <td><button class="btn btn-sm btn-danger" data-del-inv="${i.id}">ဖျက်မည်</button></td>
+          </tr>`).join('')}
+        </tbody>
+      </table></div>
+    </div>`;
+
   document.getElementById('i-add').onclick = async () => {
     const rn = document.getElementById('i-name').value.trim(); if (!rn) return toast('ဆန်အမည် ထည့်ပါ');
     await store.put('inventory', uid('rice'), { branchId: bId, riceName: rn, brandName: document.getElementById('i-brand').value.trim() || 'ရိုးရိုးတံဆိပ်', unit: document.getElementById('i-unit').value, costPrice: Number(document.getElementById('i-cost').value || 0), sellPrice: Number(document.getElementById('i-sell').value || 0), qty: Number(document.getElementById('i-qty').value || 0) });
     toast('ဆန်အမျိုးအစား ထည့်ပြီးပါပြီ');
   };
+
+  el.querySelectorAll('[data-del-inv]').forEach((btn) => {
+    btn.onclick = async () => {
+      await store.remove('inventory', btn.dataset.delInv);
+      toast('ဆန်အမျိုးအစား ဖျက်ပြီးပါပြီ');
+    };
+  });
+
+  if (document.getElementById('i-clear-all')) {
+    document.getElementById('i-clear-all').onclick = async () => {
+      if (!confirm('လက်ရှိမြင်နေရသော ဆန်စာရင်းအားလုံးကို အပြီးဖျက်မည်မှာ သေချာပါသလား?')) return;
+      for (const item of [...list]) {
+        await store.remove('inventory', item.id);
+      }
+      toast('ဆန်စာရင်းအားလုံး ရှင်းလင်းဖျက်ပြီးပါပြီ');
+    };
+  }
 }
 
 function renderTrf(el) {
