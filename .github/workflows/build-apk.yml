@@ -21,7 +21,7 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Setup Java 17
+      - name: Setup Java 17 (Temurin)
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
@@ -30,7 +30,7 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Configure Environment
+      - name: Configure Environment & Capacitor
         run: |
           cat << ENVEOF > .env
           VITE_FIREBASE_API_KEY=${{ secrets.VITE_FIREBASE_API_KEY }}
@@ -41,12 +41,25 @@ jobs:
           VITE_FIREBASE_APP_ID=${{ secrets.VITE_FIREBASE_APP_ID }}
           ENVEOF
 
+          cat << CAPEOF > capacitor.config.json
+          {
+            "appId": "com.simplepos.rice",
+            "appName": "Simple POS",
+            "webDir": "dist",
+            "server": {
+              "androidScheme": "https"
+            }
+          }
+          CAPEOF
+
       - name: Build Web & Initialize Android Project
         run: |
-          npm install
+          npm install --legacy-peer-deps
           npm run build
-          npx cap init "Simple POS" "com.simplepos.rice" --web-dir=dist
           npx cap add android
+          if [ -f "node_modules/@codetrix-studio/capacitor-google-auth/android/build.gradle" ]; then
+            sed -i 's/android {/android {\n    namespace "com.codetrixstudio.capacitor.GoogleAuth"/' node_modules/@codetrix-studio/capacitor-google-auth/android/build.gradle
+          fi
           if [ -f "google-services.json" ]; then
             cp google-services.json android/app/google-services.json
           fi
