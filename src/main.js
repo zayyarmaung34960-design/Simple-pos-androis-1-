@@ -27,6 +27,30 @@ import {
   onSnapshot
 } from 'firebase/firestore';
 
+// Ensure Card Grid CSS is always active even if index.html was cached
+if (!document.getElementById('ricepos-fallback-css')) {
+  const st = document.createElement('style');
+  st.id = 'ricepos-fallback-css';
+  st.textContent = `
+    .cat-bar { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; margin-bottom: 8px; }
+    .cat-chip { padding: 5px 11px; border-radius: 99px; border: 1px solid #cbd5e1; background: #f8fafc; font-size: 11.5px; font-weight: 700; color: #64748b; cursor: pointer; white-space: nowrap; }
+    .cat-chip.active { background: #15803d; color: #fff; border-color: #15803d; }
+    .prod-grid { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)) !important; gap: 10px !important; }
+    .prod-item { border: 1.5px solid #cbd5e1 !important; border-radius: 12px !important; padding: 11px !important; background: #ffffff !important; cursor: pointer; display: flex !important; flex-direction: column !important; justify-content: space-between !important; box-shadow: 0 2px 5px rgba(15,23,42,0.04) !important; }
+    .prod-item.low-stock { border-color: #fca5a5 !important; background: #fef2f2 !important; }
+    .prod-brand { font-size: 10.5px; font-weight: 700; color: #92400e; background: #fef3c7; padding: 2px 7px; border-radius: 6px; display: inline-block; margin-bottom: 5px; width: fit-content; }
+    .prod-name { font-size: 13.5px; font-weight: 800; color: #0f172a; line-height: 1.35; }
+    .prod-meta { font-size: 11.5px; color: #64748b; margin-top: 4px; }
+    .prod-price { font-size: 14.5px; font-weight: 800; color: #15803d; }
+    .qty-pill-num { min-width: 34px; text-align: center; padding: 3px 6px; border-radius: 7px; border: 1px solid #cbd5e1; background: #fff; font-weight: 800; font-size: 13px; cursor: pointer; }
+    .phone-float-bar { position: fixed; bottom: 12px; left: 12px; right: 12px; background: #166534; color: #fff; padding: 12px 16px; border-radius: 14px; display: flex; justify-content: space-between; align-items: center; z-index: 60; box-shadow: 0 10px 25px rgba(0,0,0,0.3); font-weight: 800; font-size: 14px; cursor: pointer; }
+    body.tablet-mode .phone-float-bar { display: none !important; }
+    body.tablet-mode .grid-2 { grid-template-columns: 1.45fr 1fr !important; align-items: start !important; }
+    body.phone-mode .prod-grid { grid-template-columns: repeat(2, 1fr) !important; }
+  `;
+  document.head.appendChild(st);
+}
+
 const FOUNDER_EMAIL = 'zayyarmaung34960@gmail.com';
 
 const firebaseConfig = {
@@ -79,6 +103,14 @@ const DEFAULT_BRANCHES = [
   { id: 'shop_1', name: 'ဆိုင်(၁)', address: 'ပင်မဆန်ဆိုင် (၁)', phone: '09-000000001' },
   { id: 'shop_2', name: 'ဆိုင်(၂)', address: 'ဆိုင်ခွဲ (၂)', phone: '09-000000002' },
   { id: 'shop_3', name: 'ဆိုင်(၃)', address: 'ဆိုင်ခွဲ (၃)', phone: '09-000000003' }
+];
+
+const RICE_FILTER_GROUPS = [
+  { key: 'ALL', label: 'အားလုံး' },
+  { key: 'PAWSAN', label: 'ပေါ်ဆန်းမွှေး' },
+  { key: 'DAILY', label: 'ဧည့်မထ / မနောသုခ / ငစိန်' },
+  { key: 'OTHER', label: 'ကောက်ညှင်း / ဆန်ကွဲ / ဖွဲနု' },
+  { key: 'RETAIL', label: 'ပြည်ချိန် / နို့ဆီဘူး' }
 ];
 
 const RICE_BRANDS = [
@@ -192,6 +224,7 @@ function buildReceiptPlainText(bizName, branchName, branchPhone, v) {
     `Date    : ${v.date} ${v.time || ''}`,
     `Customer: ${v.customerName}`,
     `Payment : ${v.paymentMethod}`,
+    v.note ? `Note    : ${v.note}` : '',
     '--------------------------------'
   ].filter(Boolean);
 
@@ -393,7 +426,7 @@ class RiceStore {
     }
   }
 
-  // Non-blocking put(): updates local state & localStorage immediately in 0ms, syncs to Firebase in background!
+  // Non-blocking put(): updates local state & localStorage immediately in 0ms
   put(col, id, data) {
     const payload = { ...data, id, tenantId: this.tenantId };
     const list = this.state[col] || [];
@@ -412,7 +445,7 @@ class RiceStore {
     }
   }
 
-  // Non-blocking remove(): deletes locally immediately in 0ms, syncs delete to Firebase in background!
+  // Non-blocking remove(): deletes locally immediately in 0ms
   remove(col, id) {
     this.state[col] = (this.state[col] || []).filter((x) => x.id !== id);
     this.save();
@@ -561,7 +594,14 @@ async function exportExcel(store, start, end) {
 // UI Controller & Modals
 // ============================================================================
 const root = document.getElementById('app');
-let profile = null, store = null, tab = 'pos', previewPOS = false, tenants = [], qProd = '', rStart = monthStartISO(), rEnd = todayISO(), loginErrMsg = '', uiRoleMode = 'owner';
+let profile = null, store = null, tab = 'pos', previewPOS = false, tenants = [], qProd = '', selectedGroup = 'ALL', rStart = monthStartISO(), rEnd = todayISO(), loginErrMsg = '', uiRoleMode = 'owner';
+let deviceLayoutMode = window.innerWidth >= 820 ? 'tablet' : 'phone';
+
+function applyDeviceLayoutMode() {
+  document.body.classList.remove('phone-mode', 'tablet-mode');
+  document.body.classList.add(deviceLayoutMode === 'tablet' ? 'tablet-mode' : 'phone-mode');
+}
+applyDeviceLayoutMode();
 
 window.addEventListener('online', () => {
   if (store) {
@@ -738,6 +778,7 @@ function openReceiptModal(voucher) {
         <div>ဘောင်ချာ: <strong>${voucher.voucherNo}</strong></div>
         <div>ရက်စွဲ: ${voucher.date} ${voucher.time || ''}</div>
         <div>ဝယ်သူ: ${voucher.customerName} (${voucher.paymentMethod})</div>
+        ${voucher.note ? `<div>မှတ်ချက်: <strong>${voucher.note}</strong></div>` : ''}
         <div style="border-top:1px dashed #000; margin:6px 0;"></div>
         ${(voucher.items || []).map((it) => `
           <div style="margin-bottom:4px;">
@@ -788,6 +829,7 @@ async function startSession(p) {
 }
 
 function render() {
+  applyDeviceLayoutMode();
   if (!profile) {
     root.innerHTML = `
       <div class="login-wrap"><div class="login-card">
@@ -930,6 +972,9 @@ function render() {
         <span class="sync-pill ${navigator.onLine ? '' : 'offline'}">${navigator.onLine ? (pendingCount > 0 ? `● Syncing (${pendingCount})` : '● Sync') : `● Offline${pendingCount > 0 ? ` (${pendingCount})` : ''}`}</span>
       </div>
       <div class="topbar-actions">
+        <button id="btn-device-mode" class="btn btn-sm btn-outline">
+          ${deviceLayoutMode === 'tablet' ? '📟 Tablet Mode' : '📱 Phone Mode'}
+        </button>
         <button id="btn-role-switch" class="btn btn-sm ${isOwnerMode ? 'btn-gold' : 'btn-outline'}">
           ${isOwnerMode ? '👔 Owner Mode' : '🧑‍💻 Cashier Mode'}
         </button>
@@ -964,6 +1009,13 @@ function render() {
       </div>
       <div id="body-area"></div>
     </div>`;
+
+  document.getElementById('btn-device-mode').onclick = () => {
+    deviceLayoutMode = deviceLayoutMode === 'tablet' ? 'phone' : 'tablet';
+    applyDeviceLayoutMode();
+    toast(deviceLayoutMode === 'tablet' ? '📟 Tablet Mode သို့ ပြောင်းပြီးပါပြီ' : '📱 Phone Mode သို့ ပြောင်းပြီးပါပြီ');
+    render();
+  };
 
   document.getElementById('btn-role-switch').onclick = () => {
     if (uiRoleMode === 'owner') {
@@ -1005,7 +1057,7 @@ function render() {
 }
 
 // ============================================================================
-// Tab 1: POS Counter Billing (100% Instant Offline Sale & Receipt Print)
+// Tab 1: POS Counter Billing (Card Grid + Quick Filter + 0ms Offline + Zero Keyboard Bug)
 // ============================================================================
 function renderPOS(el) {
   if (store.activeBranch === 'all_shops') {
@@ -1020,6 +1072,9 @@ function renderPOS(el) {
           <span>🌾 ဆန်အမျိုးအစား ရွေးချယ်ရန်</span>
           ${store.state.heldOrders.length > 0 ? `<button id="btn-resume-hold" class="btn btn-xs btn-outline">⏸️ ဆိုင်းထားစာရင်း (${store.state.heldOrders.length})</button>` : ''}
         </div>
+        <div id="pos-cat-bar" class="cat-bar">
+          ${RICE_FILTER_GROUPS.map((g) => `<button class="cat-chip ${selectedGroup === g.key ? 'active' : ''}" data-grp="${g.key}">${g.label}</button>`).join('')}
+        </div>
         <div class="field" style="margin-bottom:10px;">
           <input id="q-prod" type="text" autocomplete="off" placeholder="🔍 ရွှေဘိုပေါ်ဆန်း၊ ဧည့်မထ၊ ပြည်ချိန် ရိုက်ရှာပါ..." value="${qProd}" />
         </div>
@@ -1027,6 +1082,8 @@ function renderPOS(el) {
       </div>
       <div class="card" id="pos-cart-panel"></div>
     </div>
+
+    <div id="phone-float-cart" class="phone-float-bar" style="display:none;"></div>
 
     <div class="card">
       <div class="card-title">🕒 အရောင်းဘောင်ချာ မှတ်တမ်းများ</div>
@@ -1051,11 +1108,25 @@ function renderPOS(el) {
     </div>
   `;
 
+  function matchesRiceGroup(item) {
+    if (selectedGroup === 'ALL') return true;
+    const text = `${item.riceName} ${item.brandName} ${item.unit}`;
+    if (selectedGroup === 'PAWSAN') return text.includes('ပေါ်ဆန်း');
+    if (selectedGroup === 'DAILY') return text.includes('ဧည့်မထ') || text.includes('မနောသုခ') || text.includes('ဆင်းသွယ်') || text.includes('ငစိန်');
+    if (selectedGroup === 'OTHER') return text.includes('ကောက်ညှင်း') || text.includes('ငချိတ်') || text.includes('ဆန်ကွဲ') || text.includes('ဖွဲ');
+    if (selectedGroup === 'RETAIL') return item.unit === '၁ ပြည်' || item.unit === '၁ နို့ဆီဘူး' || item.unit === '၁ ပိဿာ';
+    return true;
+  }
+
   function updateProductGridOnly() {
     const gridEl = document.getElementById('pos-prod-grid');
     if (!gridEl) return;
     const term = qProd.trim().toLowerCase();
-    const items = store.state.inventory.filter((i) => i.branchId === store.activeBranch && `${i.riceName} ${i.brandName} ${i.unit}`.toLowerCase().includes(term));
+    const items = store.state.inventory.filter((i) => {
+      if (i.branchId !== store.activeBranch) return false;
+      if (!matchesRiceGroup(i)) return false;
+      return `${i.riceName} ${i.brandName} ${i.unit}`.toLowerCase().includes(term);
+    });
 
     gridEl.innerHTML = items.length === 0
       ? `<p style="color:#64748b; font-size:13px;">ရှာဖွေသော ဆန်အမျိုးအစား မတွေ့ပါ</p>`
@@ -1063,11 +1134,13 @@ function renderPOS(el) {
         const isSplittable = i.unit.includes('အိတ်') || i.unit === '၁ ပြည်';
         return `
           <div class="prod-item ${Number(i.qty) <= 5 ? 'low-stock' : ''}" data-add="${i.id}">
-            <span class="prod-brand">${i.brandName}</span>
-            <div class="prod-name">${i.riceName}</div>
-            <div class="prod-meta">${i.unit} • ကျန်: <strong>${i.qty}</strong></div>
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-top:5px;">
-              <span class="prod-price" style="margin:0;">${formatKs(i.sellPrice)}</span>
+            <div>
+              <span class="prod-brand">${i.brandName}</span>
+              <div class="prod-name">${i.riceName}</div>
+              <div class="prod-meta">${i.unit} • ကျန်: <strong style="color:${Number(i.qty) <= 5 ? '#dc2626' : '#0f172a'};">${i.qty}</strong></div>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px; padding-top:6px; border-top:1px dashed #e2e8f0;">
+              <span class="prod-price">${formatKs(i.sellPrice)}</span>
               ${isSplittable && Number(i.qty) > 0 ? `<button class="btn btn-xs btn-outline" data-split-pos="${i.id}">🌾 အိတ်ခွဲ</button>` : ''}
             </div>
           </div>
@@ -1097,24 +1170,39 @@ function renderPOS(el) {
 
   function updateCartPanelOnly() {
     const cartEl = document.getElementById('pos-cart-panel');
+    const floatBar = document.getElementById('phone-float-cart');
     if (!cartEl) return;
     const subTotal = store.state.cart.reduce((s, c) => s + c.sellPrice * c.qty, 0);
+    const totalCount = store.state.cart.reduce((s, c) => s + c.qty, 0);
+
+    if (floatBar) {
+      if (deviceLayoutMode === 'phone' && totalCount > 0) {
+        floatBar.style.display = 'flex';
+        floatBar.innerHTML = `<span>🛒 ခြင်းတောင်းကြည့်ရန် (${totalCount} ခု)</span><span>${formatKs(subTotal)} ▾</span>`;
+        floatBar.onclick = () => cartEl.scrollIntoView({ behavior: 'smooth' });
+      } else {
+        floatBar.style.display = 'none';
+      }
+    }
 
     cartEl.innerHTML = `
       <div class="card-title">
         <span>🧾 အရောင်းဘောင်ချာ</span>
-        ${store.state.cart.length > 0 ? `<button id="btn-hold-order" class="btn btn-xs btn-outline">⏸️ ခဏဆိုင်းမည်</button>` : ''}
+        <div style="display:flex; gap:5px;">
+          ${store.state.cart.length > 0 ? `<button id="btn-hold-order" class="btn btn-xs btn-outline">⏸️ ခဏဆိုင်းမည်</button>` : ''}
+          ${store.state.cart.length > 0 ? `<button id="btn-clear-cart" class="btn btn-xs btn-outline" style="color:#dc2626;">✕ ရှင်းမည်</button>` : ''}
+        </div>
       </div>
-      ${store.state.cart.length === 0 ? `<p style="color:#64748b; font-size:12px; padding:10px 0;">ဘယ်ဘက်မှ ဆန်အမျိုးအစားကို နှိပ်၍ ထည့်ပါ။</p>` : ''}
+      ${store.state.cart.length === 0 ? `<p style="color:#64748b; font-size:12px; padding:10px 0;">ဘယ်ဘက်မှ ဆန်အမျိုးအစား အကွက်လေးကို နှိပ်၍ ထည့်ပါ။</p>` : ''}
       ${store.state.cart.map((c) => `
         <div class="cart-row">
           <div style="flex:1;">
-            <strong>${c.riceName}</strong> (${c.brandName})<br/>
-            <span style="font-size:11px; color:#64748b;">${formatKs(c.sellPrice)} × ${c.qty} = <strong>${formatKs(c.sellPrice * c.qty)}</strong></span>
+            <strong>${c.riceName}</strong> <span style="font-size:11px; color:#64748b;">(${c.brandName})</span><br/>
+            <span style="font-size:11.5px; color:#64748b;">${formatKs(c.sellPrice)} × ${c.qty} = <strong style="color:#0f172a;">${formatKs(c.sellPrice * c.qty)}</strong></span>
           </div>
           <div class="qty-ctrl">
             <button class="qty-btn" data-m="${c.invId}">-</button>
-            <strong>${c.qty}</strong>
+            <button class="qty-pill-num" data-edit-qty="${c.invId}" title="အရေအတွက် ရိုက်ထည့်ရန်">${c.qty}</button>
             <button class="qty-btn" data-p="${c.invId}">+</button>
           </div>
         </div>
@@ -1126,6 +1214,10 @@ function renderPOS(el) {
         <div class="field"><label>ဝယ်သူပေးငွေ (Ks)</label><input id="p-recv" type="number" placeholder="ပေးငွေရိုက်ပါ" /></div>
         <div class="field"><label>ဝယ်သူအမည်</label><input id="p-cust" placeholder="လက်ငင်းဝယ်သူ" /></div>
       </div>
+      <div class="field" style="margin-top:8px;">
+        <label>ဘောင်ချာမှတ်ချက် (ရှိလျှင်)</label>
+        <input id="p-note" placeholder="ဥပမာ - ကားပေါ်တင်ပြီး / အိတ်ခွံပါ" />
+      </div>
 
       <div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:8px;">
         <button class="btn btn-xs btn-outline" data-qcash="5000">5,000</button>
@@ -1135,7 +1227,7 @@ function renderPOS(el) {
         <button class="btn btn-xs btn-outline" data-qcash="150000">150,000</button>
       </div>
 
-      <div style="background:#f8fafc; padding:10px; border-radius:10px; margin:10px 0; font-size:14px;">
+      <div style="background:#f8fafc; border:1px solid #e2e8f0; padding:10px; border-radius:10px; margin:10px 0; font-size:14px;">
         <div style="display:flex; justify-content:space-between; font-weight:800; font-size:17px;"><span>ကျသင့်ငွေ:</span><span id="lbl-grand-total" style="color:#15803d;">${formatKs(subTotal)}</span></div>
         <div style="display:flex; justify-content:space-between; color:#d97706; font-weight:700; margin-top:4px;"><span>ပြန်အမ်းငွေ (Change):</span><span id="lbl-change">0 Ks</span></div>
       </div>
@@ -1167,6 +1259,23 @@ function renderPOS(el) {
       if (c) c.qty += 1;
       updateCartPanelOnly();
     });
+    cartEl.querySelectorAll('[data-edit-qty]').forEach((b) => b.onclick = () => {
+      const c = store.state.cart.find((x) => x.invId === b.dataset.editQty);
+      if (!c) return;
+      const val = prompt(`${c.riceName} အရေအတွက် ရိုက်ထည့်ပါ:`, c.qty);
+      if (val === null) return;
+      const num = Number(val);
+      if (num > 0) c.qty = num;
+      else store.state.cart = store.state.cart.filter((x) => x.invId !== c.invId);
+      updateCartPanelOnly();
+    });
+
+    if (document.getElementById('btn-clear-cart')) {
+      document.getElementById('btn-clear-cart').onclick = () => {
+        store.state.cart = [];
+        updateCartPanelOnly();
+      };
+    }
     if (document.getElementById('btn-hold-order')) {
       document.getElementById('btn-hold-order').onclick = () => {
         store.state.heldOrders.push({ id: uid('hold'), time: new Date().toTimeString().slice(0, 5), items: [...store.state.cart] });
@@ -1183,6 +1292,7 @@ function renderPOS(el) {
       const disc = Number(document.getElementById('p-disc').value || 0);
       const recv = Number(document.getElementById('p-recv').value || 0);
       const cust = document.getElementById('p-cust').value.trim() || (pay === 'Credit' ? 'အကြွေးဝယ်သူ' : 'လက်ငင်းဝယ်သူ');
+      const note = document.getElementById('p-note').value.trim();
       const grandTotal = Math.max(0, subTotal - disc);
       const cost = store.state.cart.reduce((s, c) => s + c.costPrice * c.qty, 0);
       const soldItems = [...store.state.cart];
@@ -1196,7 +1306,7 @@ function renderPOS(el) {
       const saleObj = {
         branchId: store.activeBranch, voucherNo: vNo, date: todayISO(), time: new Date().toTimeString().slice(0, 5),
         items: soldItems, subTotal, discount: disc, totalAmount: grandTotal, receivedAmount: recv,
-        totalCost: cost, profit: grandTotal - cost, paymentMethod: pay, customerName: cust
+        totalCost: cost, profit: grandTotal - cost, paymentMethod: pay, customerName: cust, note
       };
       store.put('sales', uid('sale'), saleObj);
       if (pay === 'Credit') {
@@ -1211,6 +1321,15 @@ function renderPOS(el) {
   document.getElementById('q-prod').addEventListener('input', (e) => {
     qProd = e.target.value;
     updateProductGridOnly();
+  });
+
+  document.getElementById('pos-cat-bar').querySelectorAll('[data-grp]').forEach((btn) => {
+    btn.onclick = () => {
+      selectedGroup = btn.dataset.grp;
+      document.getElementById('pos-cat-bar').querySelectorAll('[data-grp]').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      updateProductGridOnly();
+    };
   });
 
   if (document.getElementById('btn-resume-hold')) {
