@@ -1611,4 +1611,39 @@ function renderSettings(el) {
     if (!name) return toast('ဆိုင်အမည် ထည့်ပါ');
     const bId = `shop_${Date.now().toString().slice(-5)}`;
     store.put('branches', `${store.tenantId}_${bId}`, { branchId: bId, order: branches.length + 1, name, address: document.getElementById('new-br-addr').value.trim(), phone: '' });
-    toast(`"${name}" ဆိုင်ခွဲအသစ် ထည့်
+    toast(`"${name}" ဆိုင်ခွဲအသစ် ထည့်သွင်းပြီးပါပြီ`);
+  };
+
+  el.querySelectorAll('[data-rename-br]').forEach((btn) => btn.onclick = () => {
+    const b = branches.find((x) => x.branchId === btn.dataset.renameBr);
+    if (!b) return;
+    const newName = prompt('ဆိုင်အမည် အသစ်ရိုက်ပါ:', b.name);
+    if (!newName) return;
+    const newAddr = prompt('လိပ်စာ / ဖုန်းနံပါတ်:', b.address || '');
+    store.put('branches', b.id || `${store.tenantId}_${b.branchId}`, { ...b, name: newName.trim(), address: (newAddr || '').trim() });
+    toast('ဆိုင်အချက်အလက် ပြင်ဆင်ပြီးပါပြီ');
+  });
+
+  el.querySelectorAll('[data-del-br]').forEach((btn) => btn.onclick = () => {
+    const b = branches.find((x) => x.branchId === btn.dataset.delBr);
+    if (!b) return;
+    requireOwnerPassword(`"${b.name}" ဆိုင်ခွဲ ဖျက်သိမ်းခြင်း`, () => {
+      store.remove('branches', b.id || `${store.tenantId}_${b.branchId}`);
+      toast(`"${b.name}" ကို ဖျက်ပြီးပါပြီ`);
+    });
+  });
+}
+
+(async () => {
+  const saved = localStorage.getItem(SESSION_KEY);
+  if (saved) {
+    await startSession(await resolveProfile(JSON.parse(saved)));
+  } else if (auth) {
+    onAuthStateChanged(auth, async (u) => {
+      if (u && !profile) await startSession(await resolveProfile(u));
+      else if (!u) render();
+    });
+  } else {
+    render();
+  }
+})();
